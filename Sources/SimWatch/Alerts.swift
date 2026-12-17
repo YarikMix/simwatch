@@ -31,7 +31,12 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func requestAuthorization() async throws {
-        _ = try await center.requestAuthorization(options: [.alert, .sound])
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            center.requestAuthorization(options: [.alert, .sound]) { _, error in
+                if let error { continuation.resume(throwing: error) }
+                else { continuation.resume() }
+            }
+        }
     }
 
     func deliver(_ ids: [DeviceID]) async {
@@ -42,7 +47,12 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
             content.sound = .default
             let request = UNNotificationRequest(identifier: "\(id.udid.uuidString)-\(id.pid)-\(id.startedMicros)", content: content, trigger: nil)
             do {
-                try await center.add(request)
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                    center.add(request) { error in
+                        if let error { continuation.resume(throwing: error) }
+                        else { continuation.resume() }
+                    }
+                }
                 lastError = nil
             } catch {
                 lastError = L("notifications.deliveryError")
