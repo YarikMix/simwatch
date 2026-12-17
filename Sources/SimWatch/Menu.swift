@@ -27,6 +27,7 @@ extension AppDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        menu.autoenablesItems = false
         menu.removeAllItems()
         let state = state
         func detail(_ text: String) {
@@ -38,6 +39,7 @@ extension AppDelegate {
         for device in state.devices {
             menu.addItem(.separator())
             detail(device.name ?? L("device.unknown"))
+            detail(deviceIdentity(device))
             if let os = device.os, os != "iOS" {
                 detail(os)
             } else {
@@ -55,6 +57,18 @@ extension AppDelegate {
             formatter.unitsStyle = .abbreviated
             let uptime = state.uptime(for: device).flatMap { formatter.string(from: $0) } ?? L("value.unknown")
             detail(String(format: L("device.uptime"), uptime))
+            for (key, selector) in [("actions.show", #selector(showDevice)), ("actions.shutdown", #selector(shutdownDevice))] {
+                let item = NSMenuItem(title: L(key), action: selector, keyEquivalent: "")
+                item.target = self
+                item.representedObject = device
+                item.isEnabled = actionTask == nil
+                menu.addItem(item)
+            }
+        }
+        if actionTask != nil {
+            let cancel = NSMenuItem(title: L("actions.cancel"), action: #selector(cancelDeviceAction), keyEquivalent: "")
+            cancel.target = self
+            menu.addItem(cancel)
         }
         for issue in snapshot.issues { detail(issueText(issue)) }
         menu.addItem(.separator())
@@ -64,6 +78,56 @@ extension AppDelegate {
         let quit = NSMenuItem(title: L("app.quit"), action: #selector(self.quit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
+    }
+
+    private func deviceIdentity(_ device: Device) -> String {
+        String(format: L("device.identity"), device.id.udid.uuidString, device.id.pid)
+    }
+
+    @objc func showDevice(_ sender: NSMenuItem) {
+        guard actionTask == nil, let device = sender.representedObject as? Device else { return }
+        performDeviceAction(device, showing: true)
+    }
+
+    @objc func shutdownDevice(_ sender: NSMenuItem) {
+        guard actionTask == nil, let device = sender.representedObject as? Device else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(format: L("actions.confirm.title"), device.name ?? L("device.unknown"))
+        alert.informativeText = deviceIdentity(device) + "\n\n" + L("actions.confirm.body")
+        alert.addButton(withTitle: L("actions.keepRunning"))
+        alert.addButton(withTitle: L("actions.confirm.shutdown"))
+        NSApplication.shared.activate()
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        performDeviceAction(device, showing: false)
+    }
+
+    @objc func cancelDeviceAction() { actionTask?.cancel() }
+
+    private func performDeviceAction(_ device: Device, showing: Bool) {
+        settingsError = nil
+        actionTask = Task { @MainActor in
+            defer {
+                actionTask = nil
+                refresh()
+            }
+            do {
+                if showing { try await actions.show(device.id) }
+                else { try await actions.shutdown(device.id) }
+            } catch {
+                let key = (error as? DeviceActionError)?.rawValue
+                    ?? (error is CancellationError ? "actions.error.cancelled" : "actions.error.command")
+                settingsError = L(key)
+                refreshSettings()
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = L("actions.error.title")
+                alert.informativeText = L(key)
+                alert.addButton(withTitle: L("actions.close"))
+                NSApplication.shared.activate()
+                alert.runModal()
+            }
+        }
     }
 
     func showSettings() {

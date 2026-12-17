@@ -14,7 +14,7 @@ The phone icon shows the running count, `?` when observation is incomplete,
 and “No window” for confirmed windowless devices. The menu lists device names,
 iOS versions, process uptime and window status. An empty, complete observation
 hides the icon. This does **not** mean an external drive is safe to disconnect.
-Device controls are not included yet; nothing is shut down automatically.
+Nothing is shut down automatically.
 
 The first manual launch opens Settings, without requesting permissions.
 Reopen the app to reach Settings and Quit even when the icon is hidden.
@@ -67,6 +67,57 @@ Apple и отключение Gatekeeper не нужны. Для проверк�
 не открываются. Когда значок скрыт, повторно откройте SimWatch: появятся
 настройки с кнопкой завершения. Запрет уведомлений не мешает работе меню.
 
+## Device controls
+
+Choose **Show** or **Shut Down…** under a device in the menu. The device UUID
+and PID distinguish identical names. Shutdown asks for confirmation, naming
+the device and warning that tests may be interrupted; keeping it running is
+the default. Actions recheck the UUID, PID and process start time after
+locating tools and immediately before sending the request. A stale menu item,
+ambiguous identity, incomplete process observation or unavailable target is
+refused rather than applied to another session.
+
+Only an explicit action locates `/Applications/Xcode.app` (including a
+symlink to an external installation), verifies Apple signatures and uses its
+own `simctl` and Simulator. It does not use global `xcode-select`, `PATH` or
+device-set overrides. The exact UUID must already be booted as iOS in the
+current user's **default device set**. Show uses `-CurrentDeviceUDID`; it
+never issues a boot command. If the existing interface cannot be selected
+unambiguously, Show refuses rather than opening a different device. Shutdown
+uses only `simctl --set default shutdown <selected-UUID>`, never all devices,
+signals to simulator processes, erase or force shutdown.
+
+Each action has one 30-second deadline covering discovery, the command and
+fresh passive confirmation. Shutdown succeeds only after a reliable snapshot
+shows that the selected device is gone; Show waits for its window. Tool errors,
+unknown results and timeouts are shown in a dialog. **Cancel Current Action**
+stops waiting and terminates only SimWatch's own unfinished CLI helper, not
+Simulator or a device. A request already accepted by the system may still
+finish after cancellation or timeout; check the menu before retrying.
+No permissions are reset or requested for these controls.
+
+### Управление устройством
+
+В меню устройства доступны **Показать** и **Выключить…**. UUID и PID помогают
+различить одинаковые имена. Перед выключением нужно подтвердить выбранное
+устройство; диалог предупреждает о прерывании тестов. По умолчанию устройство
+остаётся включённым. Перед командой повторно проверяются UUID, PID и время
+запуска. Старую кнопку нельзя применить к новой сессии.
+
+Только явное действие ищет Xcode по `/Applications/Xcode.app`, в том числе
+через символическую ссылку на внешний диск, и проверяет подписи Apple.
+Глобальный выбор инструментов и переопределения набора устройств не
+используются. Действия разрешены только для уже работающего симулятора iOS
+в стандартном наборе текущего пользователя. Если нельзя однозначно выбрать
+окно, «Показать» отказывает. Автоматического запуска устройств, массового
+выключения, принудительного завершения и удаления данных нет.
+
+Общий предел ожидания — 30 секунд, включая поиск инструментов, команду и
+проверку результата свежим пассивным снимком. При ошибке, отмене или тайм-ауте
+появится сообщение. Отмена прекращает ожидание, но не отменяет уже принятый
+системой запрос. Перед повторной попыткой проверьте меню. Наблюдение остаётся
+пассивным и не зависит от доступности Xcode.
+
 ## Core behavior
 
 `SimWatchCore` accepts snapshots of running iOS simulators and returns device
@@ -91,8 +142,8 @@ observations and schedules updates.
 The monitor state machine performs no system observation, commands, disk
 access or telemetry; the separate observation adapter supplies its snapshots.
 
-GitHub Actions runs the focused MenuStateTests, MonitorTests and AlertsTests
-and the complete `swift test` suite on `macos-15-intel` for pushes and pull
+GitHub Actions runs the focused MenuStateTests, MonitorTests, AlertsTests and
+DeviceActionsTests and the complete `swift test` suite on `macos-15-intel` for pushes and pull
 requests. Successful pushes to `main` and `feat/menu-monitor` also cross-build
 the arm64 release
 and package its application and localized SwiftPM resource bundle using

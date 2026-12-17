@@ -18,6 +18,8 @@ struct SimWatchApp {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let observation = Observation()
+    lazy var actions = DeviceActions(observation: observation)
+    var actionTask: Task<Void, Never>?
     var monitor = Monitor()
     let alerts = Alerts()
     var session = MenuSession(notificationsEnabled: UserDefaults.standard.bool(forKey: "notificationsEnabled"))
@@ -76,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        actionTask?.cancel()
         timer?.invalidate()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
     }
