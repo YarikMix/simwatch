@@ -15,6 +15,7 @@ jobs:
       - run: swift test --filter MenuStateTests
       - run: swift test --filter MonitorTests
       - run: swift test --filter AlertsTests
+      - run: swift test --filter DeviceActionsTests
       - run: swift test
   package:
     if: github.event_name == 'push'
