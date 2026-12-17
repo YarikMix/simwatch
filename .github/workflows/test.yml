@@ -38,7 +38,7 @@ jobs:
           ditto "$bin/SimWatch_SimWatch.bundle" "$app/Contents/Resources/SimWatch_SimWatch.bundle"
           cp App/Info.plist "$app/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c "Add :SimWatchCommit string $COMMIT_SHA" "$app/Contents/Info.plist"
-          lipo -verify_arch arm64 "$app/Contents/MacOS/SimWatch"
+          lipo "$app/Contents/MacOS/SimWatch" -verify_arch arm64
           test -x "$app/Contents/MacOS/SimWatch"
           plutil -lint "$app/Contents/Info.plist"
           for language in en ru; do

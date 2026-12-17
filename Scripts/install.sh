@@ -67,7 +67,7 @@ plist="$app/Contents/Info.plist"
 [[ "$(/usr/bin/plutil -extract CFBundlePackageType raw -o - "$plist")" = APPL ]] || fail 'The artifact is not an application bundle.'
 [[ "$(/usr/bin/plutil -extract SimWatchCommit raw -o - "$plist")" = "$sha" ]] || fail 'Application commit does not match checkout HEAD.'
 [[ -x "$app/Contents/MacOS/SimWatch" && ! -L "$app/Contents/MacOS/SimWatch" ]] || fail 'The application executable is missing or its permissions were lost.'
-/usr/bin/lipo -verify_arch arm64 "$app/Contents/MacOS/SimWatch"
+/usr/bin/lipo "$app/Contents/MacOS/SimWatch" -verify_arch arm64
 resources="$app/Contents/Resources/SimWatch_SimWatch.bundle"
 for language in en ru; do
     [[ -f "$resources/$language.lproj/Localizable.strings" ]] || fail "Missing $language localization."
@@ -82,8 +82,8 @@ stage=$(mktemp -d "$destination/.simwatch-install.XXXXXX")
 /usr/bin/ditto "$app" "$stage/SimWatch.app"
 /usr/bin/codesign --verify --deep --strict "$stage/SimWatch.app"
 if [[ -e "$target" ]]; then mv "$target" "$stage/previous.app"; fi
-mv "$stage/SimWatch.app" "$target"
 installed=true
+mv "$stage/SimWatch.app" "$target"
 /usr/bin/codesign --verify --deep --strict "$target"
 success=true
 printf 'Installed SimWatch from upstream push CI %s, commit %s\n' "$run_id" "$sha"
