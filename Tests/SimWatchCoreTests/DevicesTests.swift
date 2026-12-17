@@ -179,6 +179,53 @@ final class DevicesTests: XCTestCase {
         XCTAssertEqual(unavailable.devices.first?.window, .unknown)
     }
 
+    func testUnreadableFrontendDoesNotAdvanceOrDeliverReminder() {
+        let rows = [root(), child()]
+        let complete = Devices.classify(processes: rows, windows: [])
+        // Процесс интерфейса выпал из списка при отказе чтения его BSD-метаданных.
+        let incomplete = Devices.classify(processes: rows, windows: [], processListComplete: false)
+        let id = DeviceID(udid: first, pid: 101, startedMicros: 1_000)
+        XCTAssertEqual(incomplete.devices.map(\.id), [id])
+        XCTAssertEqual(incomplete.devices.first?.window, .unknown)
+        XCTAssertFalse(incomplete.issues.isEmpty)
+
+        for initial in [complete, incomplete] {
+            var monitor = Monitor()
+            XCTAssertEqual(monitor.update(initial, awakeSeconds: 0, resumed: false), [])
+            for time in [299.0, 300.0, 900.0] {
+                XCTAssertEqual(monitor.update(incomplete, awakeSeconds: time, resumed: false), [])
+            }
+            XCTAssertEqual(monitor.update(complete, awakeSeconds: 915, resumed: false), [])
+            XCTAssertEqual(monitor.update(complete, awakeSeconds: 1_214, resumed: false), [])
+            XCTAssertEqual(monitor.update(complete, awakeSeconds: 1_215, resumed: false), [id])
+        }
+    }
+
+    func testIncompleteProcessListKeepsConfirmedWindowEvidence() {
+        let snapshot = Devices.classify(
+            processes: [root(), child(), frontend()],
+            windows: [WindowInfoRow(ownerPID: 301, layer: 0, title: "Test iPhone", isOnScreen: false)],
+            processListComplete: false
+        )
+        XCTAssertEqual(snapshot.devices.count, 1)
+        XCTAssertEqual(snapshot.devices.first?.os, "iOS 27.2")
+        XCTAssertEqual(snapshot.devices.first?.window, .present)
+        XCTAssertFalse(snapshot.issues.isEmpty)
+    }
+
+    func testUnrelatedDeviceIssueKeepsConfirmedHeadlessEvidence() {
+        let snapshot = Devices.classify(processes: [root(), child(), root(second, pid: 102)], windows: [])
+        XCTAssertEqual(snapshot.devices.count, 1)
+        XCTAssertEqual(snapshot.devices.first?.window, .absent)
+        XCTAssertFalse(snapshot.issues.isEmpty)
+        var monitor = Monitor()
+        XCTAssertEqual(monitor.update(snapshot, awakeSeconds: 0, resumed: false), [])
+        XCTAssertEqual(
+            monitor.update(snapshot, awakeSeconds: 300, resumed: false),
+            [DeviceID(udid: first, pid: 101, startedMicros: 1_000)]
+        )
+    }
+
     func testConfirmedMinimizedHiddenOrOtherSpaceWindowIsPresent() {
         let snapshot = Devices.classify(
             processes: [root(), child(), frontend()],

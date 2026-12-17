@@ -51,7 +51,9 @@ public enum Devices {
     static let frontendNames: Set<String> = ["Simulator", "DeviceHub", "Device Hub"]
     static let runtimePrograms: Set<String> = ["SpringBoard", "Carousel"]
 
-    public static func classify(processes: [ProcessInfoRow], windows: [WindowInfoRow]?) -> Snapshot {
+    public static func classify(
+        processes: [ProcessInfoRow], windows: [WindowInfoRow]?, processListComplete: Bool = true
+    ) -> Snapshot {
         var issues: Set<String> = []
         var byPID: [Int32: ProcessInfoRow] = [:]
         var conflictingPIDs: Set<Int32> = []
