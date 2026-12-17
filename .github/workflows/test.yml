@@ -13,5 +13,6 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - run: swift test --filter MenuStateTests
       - run: swift test --filter MonitorTests
       - run: swift test --filter DevicesTests
