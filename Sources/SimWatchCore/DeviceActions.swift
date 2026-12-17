@@ -50,6 +50,8 @@ struct ActionCommand: Sendable {
     let arguments: [String]
     let environment: [String: String]
     let deadline: ContinuousClock.Instant
+
+    func launch<T>(_ operation: () throws -> T) throws -> T { try operation() }
 }
 
 public struct DeviceActions: Sendable {

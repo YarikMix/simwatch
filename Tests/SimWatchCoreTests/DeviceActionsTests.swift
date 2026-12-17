@@ -60,6 +60,51 @@ final class DeviceActionsTests: XCTestCase {
         XCTAssertTrue(sent.isEmpty)
     }
 
+    func testCancellationBeforePreparedCommandLaunch() async {
+        await assertStoppedBeforePreparedLaunch(cancelling: true)
+    }
+
+    func testTimeoutBeforePreparedCommandLaunch() async {
+        await assertStoppedBeforePreparedLaunch(cancelling: false)
+    }
+
+    private func assertStoppedBeforePreparedLaunch(cancelling: Bool) async {
+        let fixture = ActionFixture(snapshots: [sample([selected])], ids: [selected])
+        let entered = XCTestExpectation(description: "Адресная команда подготовлена, но ещё не отправлена")
+        let finished = XCTestExpectation(description: "Отложенная попытка отправки завершилась")
+        let suspension = ActionSuspension(entered: entered)
+        let actions = DeviceActions(
+            capture: { await fixture.capture() },
+            locateTools: { try await fixture.tools() },
+            run: { command in
+                if command.arguments.contains("shutdown") {
+                    await suspension.pause()
+                    defer { finished.fulfill() }
+                    return try await fixture.execute(command)
+                }
+                return try await fixture.execute(command)
+            },
+            timeout: cancelling ? .seconds(5) : .milliseconds(80)
+        )
+        let selected = selected
+        let task = Task { try await actions.shutdown(selected) }
+        let readiness = await XCTWaiter.fulfillment(of: [entered], timeout: 5)
+        XCTAssertEqual(readiness, .completed)
+        if cancelling { task.cancel() }
+        do {
+            try await task.value
+            XCTFail("Остановленное действие не должно завершиться успехом")
+        } catch {
+            if cancelling { XCTAssertTrue(error is CancellationError) }
+            else { XCTAssertEqual(error as? DeviceActionError, .timedOut) }
+        }
+        await suspension.release()
+        let completion = await XCTWaiter.fulfillment(of: [finished], timeout: 5)
+        XCTAssertEqual(completion, .completed)
+        let sent = await fixture.commands.filter { $0.arguments.contains("shutdown") }
+        XCTAssertTrue(sent.isEmpty, "После возврата отмены или тайм-аута нельзя отправлять отложенную команду")
+    }
+
     func testMissingSDK() async {
         let fixture = ActionFixture(snapshots: [sample([selected])], ids: [selected], sdkAvailable: false)
         let actions = await fixture.actions()
@@ -217,9 +262,28 @@ private actor ActionFixture {
     }
 
     func execute(_ command: ActionCommand) throws -> Data {
-        commands.append(command)
+        try command.launch { commands.append(command) }
         if commandFails { throw DeviceActionError.commandFailed }
         let devices = ids.map { ["udid": $0.udid.uuidString, "state": state, "isAvailable": true] as [String: Any] }
         return try JSONSerialization.data(withJSONObject: ["devices": [runtime: devices]])
+    }
+}
+
+private actor ActionSuspension {
+    let entered: XCTestExpectation
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    init(entered: XCTestExpectation) { self.entered = entered }
+
+    func pause() async {
+        await withCheckedContinuation { continuation in
+            self.continuation = continuation
+            entered.fulfill()
+        }
+    }
+
+    func release() {
+        continuation?.resume()
+        continuation = nil
     }
 }
