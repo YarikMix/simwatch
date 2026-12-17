@@ -12,6 +12,7 @@ let package = Package(
     targets: [
         .target(name: "SimWatchCore"),
         .executableTarget(name: "SimWatch", dependencies: ["SimWatchCore"], resources: [.process("Resources")]),
-        .testTarget(name: "SimWatchCoreTests", dependencies: ["SimWatchCore"])
+        .testTarget(name: "SimWatchCoreTests", dependencies: ["SimWatchCore"]),
+        .testTarget(name: "SimWatchTests", dependencies: ["SimWatch", "SimWatchCore"])
     ]
 )

@@ -108,7 +108,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // Сон во время await не должен превратить устаревший снимок в уведомление.
                 if !sleeping && capturedGeneration == generation && session.canNotify {
                     alerts.names = Dictionary(uniqueKeysWithValues: sample.devices.map { ($0.id, $0.name ?? L("device.unknown")) })
-                    await alerts.deliver(ids)
+                    let delivered = await alerts.deliver(ids)
+                    monitor.acknowledgeDelivery(delivered)
                     refreshSettings()
                 }
             }

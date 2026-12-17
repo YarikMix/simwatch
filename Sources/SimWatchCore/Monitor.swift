@@ -1,6 +1,7 @@
 public struct Monitor: Sendable {
-    private enum Episode: Sendable {
+    private enum Episode: Sendable, Equatable {
         case pending(since: Double)
+        case due
         case delivered
     }
 
@@ -8,19 +9,21 @@ public struct Monitor: Sendable {
 
     public init() {}
 
-    public mutating func acknowledgeDelivery(_ ids: [DeviceID]) {}
+    public mutating func acknowledgeDelivery(_ ids: [DeviceID]) {
+        for id in ids {
+            if episodes[id] == .due { episodes[id] = .delivered }
+        }
+    }
 
     public mutating func update(_ sample: Snapshot, awakeSeconds: Double, resumed: Bool) -> [DeviceID] {
         let observed = Set(sample.devices.lazy.map(\.id))
         for (id, episode) in episodes {
             if !observed.contains(id) {
                 // Неполная выборка прерывает отсчёт, но не разрешает повторное уведомление.
-                if sample.issues.isEmpty {
-                    episodes.removeValue(forKey: id)
-                } else if case .pending = episode {
+                if sample.issues.isEmpty || episode != .delivered {
                     episodes.removeValue(forKey: id)
                 }
-            } else if resumed, case .pending = episode {
+            } else if resumed, episode != .delivered {
                 episodes.removeValue(forKey: id)
             }
         }
@@ -31,7 +34,7 @@ public struct Monitor: Sendable {
             case .present:
                 episodes.removeValue(forKey: device.id)
             case .unknown:
-                if case .pending = episodes[device.id] {
+                if episodes[device.id] != .delivered {
                     episodes.removeValue(forKey: device.id)
                 }
             case .absent:
@@ -40,9 +43,11 @@ public struct Monitor: Sendable {
                     episodes[device.id] = .pending(since: awakeSeconds)
                 case .pending(let since):
                     if awakeSeconds - since >= 300 {
-                        episodes[device.id] = .delivered
+                        episodes[device.id] = .due
                         alerts.append(device.id)
                     }
+                case .due:
+                    alerts.append(device.id)
                 case .delivered:
                     break
                 }

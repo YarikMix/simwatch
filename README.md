@@ -77,18 +77,23 @@ time. Devices with the same name are tracked independently.
 - A returning window or a reliably observed process exit ends an episode.
 - Sleep, an unknown window state or an incomplete observation missing a device
   breaks a pending countdown, but never rearms an already delivered reminder.
+- A due reminder is consumed only after the notification service accepts it.
+  Disabled reminders, denied permission and delivery errors do not consume it.
 - Known devices remain usable even when unrelated observation issues exist.
 - State is held only in memory; a new monitor starts counting again.
 
 Pass monotonic awake time in seconds to `Monitor.update`, and set `resumed` on
-the first observation after waking. An empty `Snapshot.issues` means that the
-running-device list is complete; otherwise missing devices cannot be assumed
-terminated. The caller supplies iOS-only observations and schedules updates.
+the first observation after waking. Its result stays due until the caller
+passes successfully delivered identities to `Monitor.acknowledgeDelivery`.
+An empty `Snapshot.issues` means the running-device list is complete; otherwise
+missing devices cannot be assumed terminated. The caller supplies iOS-only
+observations and schedules updates.
 The monitor state machine performs no system observation, commands, disk
 access or telemetry; the separate observation adapter supplies its snapshots.
 
-GitHub Actions runs `swift test --filter MenuStateTests` and the complete
-`swift test` suite on `macos-15-intel` for pushes and pull requests. Successful
-pushes to `main` and `feat/menu-monitor` also cross-build the arm64 release
+GitHub Actions runs the focused MenuStateTests, MonitorTests and AlertsTests
+and the complete `swift test` suite on `macos-15-intel` for pushes and pull
+requests. Successful pushes to `main` and `feat/menu-monitor` also cross-build
+the arm64 release
 and package its application and localized SwiftPM resource bundle using
 `ditto`, preserving executable permissions. No local build is required.
