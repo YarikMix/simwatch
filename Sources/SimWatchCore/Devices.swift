@@ -55,6 +55,7 @@ public enum Devices {
         processes: [ProcessInfoRow], windows: [WindowInfoRow]?, processListComplete: Bool = true
     ) -> Snapshot {
         var issues: Set<String> = []
+        if !processListComplete { issues.insert("observation.processListIncomplete") }
         var byPID: [Int32: ProcessInfoRow] = [:]
         var conflictingPIDs: Set<Int32> = []
         let uid = getuid()
@@ -117,7 +118,7 @@ public enum Devices {
             devices.append(Device(
                 id: DeviceID(udid: udid, pid: launch.pid, startedMicros: launch.startedMicros),
                 name: deviceName, os: version.map { "iOS \($0)" } ?? "iOS",
-                window: frontends.isEmpty ? .absent : .unknown
+                window: frontends.isEmpty && processListComplete ? .absent : .unknown
             ))
         }
         devices.sort { $0.id.pid < $1.id.pid }

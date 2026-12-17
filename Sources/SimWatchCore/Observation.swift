@@ -120,7 +120,10 @@ public actor Observation {
                 continue
             }
         }
-        let snapshot = Devices.classify(processes: rows, windows: windows)
+        let snapshot = Devices.classify(
+            processes: rows, windows: windows,
+            processListComplete: !issues.contains("observation.processListIncomplete")
+        )
         issues.formUnion(snapshot.issues)
         return Snapshot(devices: snapshot.devices, issues: issues.sorted())
     }
