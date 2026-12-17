@@ -2,11 +2,16 @@ name: Core tests
 on:
   push:
     branches: [feat/menu-monitor]
+  pull_request:
+    branches: [main]
 permissions:
   contents: read
 jobs:
   monitor:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - run: swift test --filter MonitorTests
+      - run: swift test --filter DevicesTests
