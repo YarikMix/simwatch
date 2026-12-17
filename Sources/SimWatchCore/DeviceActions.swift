@@ -50,8 +50,11 @@ struct ActionCommand: Sendable {
     let arguments: [String]
     let environment: [String: String]
     let deadline: ContinuousClock.Instant
+    fileprivate let action: ActionDeadline
 
-    func launch<T>(_ operation: () throws -> T) throws -> T { try operation() }
+    func launch<T>(_ operation: () throws -> T) throws -> T {
+        try action.launch(before: deadline, operation)
+    }
 }
 
 public struct DeviceActions: Sendable {
@@ -82,15 +85,15 @@ public struct DeviceActions: Sendable {
 
     public func show(_ id: DeviceID) async throws {
         let deadline = ContinuousClock.now.advanced(by: timeout)
-        try await bounded { try await perform(id, showing: true, deadline: deadline) }
+        try await bounded { action in try await perform(id, showing: true, deadline: deadline, action: action) }
     }
 
     public func shutdown(_ id: DeviceID) async throws {
         let deadline = ContinuousClock.now.advanced(by: timeout)
-        try await bounded { try await perform(id, showing: false, deadline: deadline) }
+        try await bounded { action in try await perform(id, showing: false, deadline: deadline, action: action) }
     }
 
-    private func perform(_ id: DeviceID, showing: Bool, deadline: ContinuousClock.Instant) async throws {
+    private func perform(_ id: DeviceID, showing: Bool, deadline: ContinuousClock.Instant, action: ActionDeadline) async throws {
         try Task.checkCancellation()
         let initial = try Self.selected(id, in: await capture())
         if showing, initial.window == .unknown { throw DeviceActionError.windowUnknown }
@@ -103,7 +106,7 @@ public struct DeviceActions: Sendable {
         ]
         let listing = try await run(ActionCommand(
             executable: tools.simctl, arguments: ["--set", "default", "list", "devices", "--json"],
-            environment: environment, deadline: deadline
+            environment: environment, deadline: deadline, action: action
         ))
         let booted = try Self.validateDefaultTarget(id.udid, data: listing)
         try Task.checkCancellation()
@@ -116,11 +119,11 @@ public struct DeviceActions: Sendable {
             ? ActionCommand(
                 executable: URL(fileURLWithPath: "/usr/bin/open"),
                 arguments: ["-a", tools.simulator.path, "--args", "-CurrentDeviceUDID", id.udid.uuidString],
-                environment: environment, deadline: deadline
+                environment: environment, deadline: deadline, action: action
             )
             : ActionCommand(
                 executable: tools.simctl, arguments: ["--set", "default", "shutdown", id.udid.uuidString],
-                environment: environment, deadline: deadline
+                environment: environment, deadline: deadline, action: action
             )
         _ = try await run(command)
         while true {
@@ -173,11 +176,11 @@ public struct DeviceActions: Sendable {
         return Set(listing.devices.values.flatMap { $0 }.filter { $0.state == "Booted" }.map(\.udid))
     }
 
-    private func bounded(_ operation: @escaping @Sendable () async throws -> Void) async throws {
+    private func bounded(_ operation: @escaping @Sendable (ActionDeadline) async throws -> Void) async throws {
         let deadline = ActionDeadline()
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                deadline.start(continuation, timeout: timeout, operation: operation)
+                deadline.start(continuation, timeout: timeout) { try await operation(deadline) }
             }
         } onCancel: {
             deadline.finish(.failure(CancellationError()))
@@ -186,7 +189,7 @@ public struct DeviceActions: Sendable {
 }
 
 // Неструктурированная гонка нужна, чтобы зависшее чтение SDK не задержало возврат по тайм-ауту.
-private final class ActionDeadline: @unchecked Sendable {
+fileprivate final class ActionDeadline: @unchecked Sendable {
     private let lock = NSLock()
     private var result: Result<Void, Error>?
     private var continuation: CheckedContinuation<Void, Error>?
@@ -222,6 +225,18 @@ private final class ActionDeadline: @unchecked Sendable {
         if !finished { tasks = [work, timer] }
         lock.unlock()
         if finished { Task.detached { work.cancel(); timer.cancel() } }
+    }
+
+    func launch<T>(before deadline: ContinuousClock.Instant, _ operation: () throws -> T) throws -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        if let result {
+            try result.get()
+            throw CancellationError()
+        }
+        guard ContinuousClock.now < deadline else { throw DeviceActionError.timedOut }
+        // Проверка и сам запуск неделимы относительно остановки; ожидания процесса здесь нет.
+        return try operation()
     }
 
     func finish(_ result: Result<Void, Error>) {
@@ -278,11 +293,6 @@ private final class ActionChild: @unchecked Sendable {
         lock.lock()
         guard !finished else { lock.unlock(); continuation.resume(throwing: CancellationError()); return }
         self.continuation = continuation
-        guard ContinuousClock.now < command.deadline else {
-            lock.unlock()
-            finish(.failure(DeviceActionError.timedOut))
-            return
-        }
         process.executableURL = command.executable
         process.arguments = command.arguments
         process.environment = command.environment
@@ -293,10 +303,14 @@ private final class ActionChild: @unchecked Sendable {
         process.terminationHandler = { [weak self] process in
             self?.record(status: process.terminationStatus)
         }
-        do { try process.run() }
-        catch {
+        do {
+            try command.launch {
+                do { try process.run() }
+                catch { throw DeviceActionError.commandFailed }
+            }
+        } catch {
             lock.unlock()
-            finish(.failure(DeviceActionError.commandFailed))
+            finish(.failure(error))
             return
         }
         try? output.fileHandleForWriting.close()
