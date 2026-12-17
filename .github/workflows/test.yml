@@ -1,0 +1,67 @@
+name: macOS CI
+on:
+  push:
+    branches: [main, feat/menu-monitor]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: swift test --filter MenuStateTests
+      - run: swift test --filter MonitorTests
+      - run: swift test --filter AlertsTests
+        if: ${{ !cancelled() }}
+      - run: swift test --filter DeviceActionsTests
+        if: ${{ !cancelled() }}
+      - run: swift test --filter DevicesTests
+        if: ${{ !cancelled() }}
+      - run: swift test
+        if: ${{ !cancelled() }}
+  package:
+    if: github.event_name == 'push'
+    needs: checks
+    runs-on: macos-15-intel
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build native Apple Silicon release
+        run: swift build -c release --arch arm64 --product SimWatch
+      - name: Package and verify app
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          bin=$(swift build -c release --arch arm64 --show-bin-path)
+          app="$RUNNER_TEMP/package/SimWatch.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" dist
+          ditto "$bin/SimWatch" "$app/Contents/MacOS/SimWatch"
+          ditto "$bin/SimWatch_SimWatch.bundle" "$app/Contents/Resources/SimWatch_SimWatch.bundle"
+          cp App/Info.plist "$app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :SimWatchCommit string $COMMIT_SHA" "$app/Contents/Info.plist"
+          lipo "$app/Contents/MacOS/SimWatch" -verify_arch arm64
+          test -x "$app/Contents/MacOS/SimWatch"
+          plutil -lint "$app/Contents/Info.plist"
+          for language in en ru; do
+            plutil -lint "$app/Contents/Resources/SimWatch_SimWatch.bundle/$language.lproj/Localizable.strings"
+          done
+          codesign --force --deep --sign - --timestamp=none "$app"
+          codesign --verify --deep --strict "$app"
+          ditto -c -k --keepParent --norsrc --noextattr "$app" dist/SimWatch-macOS-arm64.zip
+          ditto -x -k dist/SimWatch-macOS-arm64.zip "$RUNNER_TEMP/zip-check"
+          test -x "$RUNNER_TEMP/zip-check/SimWatch.app/Contents/MacOS/SimWatch"
+          codesign --verify --deep --strict "$RUNNER_TEMP/zip-check/SimWatch.app"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: SimWatch-macOS-arm64-${{ github.sha }}
+          path: dist/SimWatch-macOS-arm64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
