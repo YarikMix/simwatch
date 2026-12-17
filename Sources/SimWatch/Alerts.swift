@@ -15,12 +15,18 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func authorization() async -> NotificationAuthorization {
-        let settings = await center.notificationSettings()
-        switch settings.authorizationStatus {
-        case .authorized, .provisional, .ephemeral: return .authorized
-        case .denied: return .denied
-        case .notDetermined: return .notDetermined
-        @unknown default: return .denied
+        await withCheckedContinuation { continuation in
+            center.getNotificationSettings { settings in
+                // Через границу актора передаём только Sendable-значение, не объект настроек.
+                let authorization: NotificationAuthorization
+                switch settings.authorizationStatus {
+                case .authorized, .provisional, .ephemeral: authorization = .authorized
+                case .denied: authorization = .denied
+                case .notDetermined: authorization = .notDetermined
+                @unknown default: authorization = .denied
+                }
+                continuation.resume(returning: authorization)
+            }
         }
     }
 
