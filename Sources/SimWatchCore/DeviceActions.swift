@@ -229,13 +229,15 @@ fileprivate final class ActionDeadline: @unchecked Sendable {
 
     func launch<T>(before deadline: ContinuousClock.Instant, _ operation: () throws -> T) throws -> T {
         lock.lock()
-        defer { lock.unlock() }
-        if let result {
-            try result.get()
+        let stopped = result
+        let expired = ContinuousClock.now >= deadline
+        // Допуск под lock считается началом полёта; зависший spawn не задерживает finish.
+        lock.unlock()
+        if let stopped {
+            try stopped.get()
             throw CancellationError()
         }
-        guard ContinuousClock.now < deadline else { throw DeviceActionError.timedOut }
-        // Проверка и сам запуск неделимы относительно остановки; ожидания процесса здесь нет.
+        guard !expired else { throw DeviceActionError.timedOut }
         return try operation()
     }
 

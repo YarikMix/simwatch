@@ -204,7 +204,7 @@ final class DevicesTests: XCTestCase {
     func testIncompleteProcessListKeepsConfirmedWindowEvidence() {
         let snapshot = Devices.classify(
             processes: [root(), child(), frontend()],
-            windows: [WindowInfoRow(ownerPID: 301, layer: 0, title: "Test iPhone", isOnScreen: false)],
+            windows: [WindowInfoRow(ownerPID: 301, layer: 0, title: "Test iPhone — iOS 27.2", isOnScreen: false)],
             processListComplete: false
         )
         XCTAssertEqual(snapshot.devices.count, 1)
@@ -239,7 +239,7 @@ final class DevicesTests: XCTestCase {
         for program in ["DeviceHub", "Device Hub"] {
             let rows = [root(), child(), frontend(program)]
             XCTAssertEqual(Devices.classify(processes: rows, windows: []).devices.first?.window, .unknown)
-            let titled = [WindowInfoRow(ownerPID: 301, layer: 0, title: "Test iPhone", isOnScreen: false)]
+            let titled = [WindowInfoRow(ownerPID: 301, layer: 0, title: "Test iPhone — iOS 27.2", isOnScreen: false)]
             XCTAssertEqual(Devices.classify(processes: rows, windows: titled).devices.first?.window, .present)
         }
     }

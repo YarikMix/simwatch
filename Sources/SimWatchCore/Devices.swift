@@ -221,7 +221,6 @@ public enum Devices {
 
     private static func titleMatches(_ title: String, device: Device) -> Bool {
         guard let name = device.name else { return false }
-        if title == name { return true }
         guard let os = device.os else { return false }
         return [" — ", " – ", " - "].contains { title == "\(name)\($0)\(os)" }
     }

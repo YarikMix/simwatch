@@ -85,6 +85,7 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
             content.sound = .default
             let request = UNNotificationRequest(identifier: "\(id.udid.uuidString)-\(id.pid)-\(id.startedMicros)", content: content, trigger: nil)
             do {
+                guard canDeliver() else { break }
                 try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
                     client.add(request) { @Sendable error in
                         if let error { continuation.resume(throwing: error) }

@@ -117,7 +117,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // Сон во время await не должен превратить устаревший снимок в уведомление.
                 if !sleeping && capturedGeneration == generation && session.canNotify {
                     alerts.names = Dictionary(uniqueKeysWithValues: sample.devices.map { ($0.id, $0.name ?? L("device.unknown")) })
-                    let delivered = await alerts.deliver(ids)
+                    let delivered = await alerts.deliver(ids, while: {
+                        !self.sleeping && capturedGeneration == self.generation && self.session.canNotify
+                    })
                     monitor.acknowledgeDelivery(delivered)
                     refreshSettings()
                 }
@@ -132,6 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func refreshPreferences() async {
         session.authorization = await alerts.authorization()
+        if session.authorization == .authorized { notificationRequestError = nil }
         refreshSettings()
     }
 
@@ -144,14 +147,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func toggleNotifications() {
         session.notificationsEnabled = notificationToggle?.state == .on
         UserDefaults.standard.set(session.notificationsEnabled, forKey: "notificationsEnabled")
-        settingsError = nil
-        Task {
-            if session.notificationsEnabled {
-                do { try await alerts.requestAuthorization() }
-                catch { settingsError = L("notifications.requestError") }
-            }
-            await refreshPreferences()
+        notificationRequestError = nil
+        Task { await requestNotificationAuthorization() }
+    }
+
+    func requestNotificationAuthorization() async {
+        if session.notificationsEnabled {
+            do { try await alerts.requestAuthorization() }
+            catch { notificationRequestError = L("notifications.requestError") }
         }
+        await refreshPreferences()
     }
 
     @objc func toggleLogin() {

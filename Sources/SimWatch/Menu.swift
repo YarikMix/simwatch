@@ -197,6 +197,6 @@ extension AppDelegate {
         observationLabel?.stringValue = snapshot.issues.isEmpty
             ? (state.count == 0 ? L("devices.empty") : String(format: L("devices.count"), state.count))
             : L("observation.incomplete") + "\n" + issueText(snapshot.issues[0])
-        errorLabel?.stringValue = settingsError ?? alerts.lastError ?? ""
+        errorLabel?.stringValue = settingsError ?? notificationRequestError ?? alerts.lastError ?? ""
     }
 }

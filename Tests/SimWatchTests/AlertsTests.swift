@@ -119,10 +119,9 @@ final class AlertsTests: XCTestCase {
                 add: { _, completion in completion(nil) }
             ))
             let app = AppDelegate(alerts: alerts)
-            do { try await alerts.requestAuthorization() }
-            catch { app.notificationRequestError = L("notifications.requestError") }
+            app.session.notificationsEnabled = true
             app.settingsError = unrelated
-            await app.refreshPreferences()
+            await app.requestNotificationAuthorization()
             XCTAssertNotNil(app.notificationRequestError)
             authorization = .authorized
             await app.refreshPreferences()
