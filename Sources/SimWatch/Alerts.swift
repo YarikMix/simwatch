@@ -75,7 +75,7 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    func deliver(_ ids: [DeviceID]) async -> [DeviceID] {
+    func deliver(_ ids: [DeviceID], while canDeliver: @MainActor () -> Bool = { true }) async -> [DeviceID] {
         var delivered: [DeviceID] = []
         lastError = nil
         for id in ids {

@@ -105,6 +105,62 @@ final class DeviceActionsTests: XCTestCase {
         XCTAssertTrue(sent.isEmpty, "После возврата отмены или тайм-аута нельзя отправлять отложенную команду")
     }
 
+    func testCancellationDuringAdmittedSpawnCompletesBeforeSpawnReturns() async {
+        await assertStoppedDuringSpawn(cancelling: true)
+    }
+
+    func testTimeoutDuringAdmittedSpawnCompletesBeforeSpawnReturns() async {
+        await assertStoppedDuringSpawn(cancelling: false)
+    }
+
+    private func assertStoppedDuringSpawn(cancelling: Bool) async {
+        let fixture = ActionFixture(snapshots: [sample([selected])], ids: [selected])
+        let entered = XCTestExpectation(description: "Запуск принят и завис внутри launch")
+        let returned = XCTestExpectation(description: "Действие вернуло ошибку до завершения запуска")
+        let workFinished = XCTestExpectation(description: "Зависший запуск освобождён")
+        let release = DispatchSemaphore(value: 0)
+        let actions = DeviceActions(
+            capture: { await fixture.capture() },
+            locateTools: { try await fixture.tools() },
+            run: { command in
+                if command.arguments.contains("shutdown") {
+                    defer { workFinished.fulfill() }
+                    try command.launch {
+                        entered.fulfill()
+                        release.wait()
+                    }
+                    // Принятый запуск уже в полёте; следующая отправка запрещена.
+                    return try await fixture.execute(command)
+                }
+                return try await fixture.execute(command)
+            },
+            timeout: cancelling ? .seconds(5) : .milliseconds(100)
+        )
+        let selected = selected
+        let task = Task {
+            do {
+                try await actions.shutdown(selected)
+                XCTFail("Зависший запуск не должен завершиться успехом")
+            } catch {
+                if cancelling { XCTAssertTrue(error is CancellationError) }
+                else { XCTAssertEqual(error as? DeviceActionError, .timedOut) }
+            }
+            returned.fulfill()
+        }
+        let readiness = await XCTWaiter.fulfillment(of: [entered], timeout: 5)
+        XCTAssertEqual(readiness, .completed)
+        // cancel() также может блокироваться в ошибочной реализации, не занимаем MainActor.
+        if cancelling { Task.detached { task.cancel() } }
+        let completion = await XCTWaiter.fulfillment(of: [returned], timeout: 1)
+        release.signal()
+        XCTAssertEqual(completion, .completed, "Остановка не должна ждать возврата из launch")
+        await task.value
+        let cleanup = await XCTWaiter.fulfillment(of: [workFinished], timeout: 5)
+        XCTAssertEqual(cleanup, .completed)
+        let sent = await fixture.commands.filter { $0.arguments.contains("shutdown") }
+        XCTAssertTrue(sent.isEmpty, "После остановки нельзя принять следующий запуск")
+    }
+
     func testMissingSDK() async {
         let fixture = ActionFixture(snapshots: [sample([selected])], ids: [selected], sdkAvailable: false)
         let actions = await fixture.actions()

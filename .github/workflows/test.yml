@@ -15,8 +15,13 @@ jobs:
       - run: swift test --filter MenuStateTests
       - run: swift test --filter MonitorTests
       - run: swift test --filter AlertsTests
+        if: ${{ !cancelled() }}
       - run: swift test --filter DeviceActionsTests
+        if: ${{ !cancelled() }}
+      - run: swift test --filter DevicesTests
+        if: ${{ !cancelled() }}
       - run: swift test
+        if: ${{ !cancelled() }}
   package:
     if: github.event_name == 'push'
     needs: checks

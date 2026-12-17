@@ -21,7 +21,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     lazy var actions = DeviceActions(observation: observation)
     var actionTask: Task<Void, Never>?
     var monitor = Monitor()
-    let alerts = Alerts()
+    let alerts: Alerts
+
+    init(alerts: Alerts = Alerts()) {
+        self.alerts = alerts
+        super.init()
+    }
     var session = MenuSession(notificationsEnabled: UserDefaults.standard.bool(forKey: "notificationsEnabled"))
     var snapshot = Snapshot(devices: [], issues: ["observation.pending"])
     var state: MenuState { MenuState(snapshot: snapshot, now: Date()) }
@@ -35,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var observationLabel: NSTextField?
     var errorLabel: NSTextField?
     var settingsError: String?
+    var notificationRequestError: String?
     var timer: Timer?
     var refreshing = false
     var refreshPending = false

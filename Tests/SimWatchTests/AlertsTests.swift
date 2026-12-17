@@ -60,6 +60,81 @@ final class AlertsTests: XCTestCase {
     }
 
     @MainActor
+    func testBatchStopsWhenSleepGenerationOrPreferenceChangesDuringCallback() async {
+        for invalidation in 0..<3 {
+            var session = MenuSession(notificationsEnabled: true)
+            session.authorization = .authorized
+            var sleeping = false
+            var generation = 0
+            let capturedGeneration = generation
+            let submitted = XCTestExpectation(description: "Первое уведомление отправлено")
+            var pending: NotificationClient.Completion?
+            var requests = 0
+            let alerts = Alerts(client: NotificationClient(
+                authorization: { $0(.authorized) },
+                requestAuthorization: { $0(nil) },
+                add: { _, completion in
+                    requests += 1
+                    if requests == 1 {
+                        pending = completion
+                        submitted.fulfill()
+                    } else { completion(nil) }
+                }
+            ))
+            let ids = [ios, other]
+            let task = Task { @MainActor in
+                await alerts.deliver(ids, while: {
+                    !sleeping && generation == capturedGeneration && session.canNotify
+                })
+            }
+            let readiness = await XCTWaiter.fulfillment(of: [submitted], timeout: 5)
+            XCTAssertEqual(readiness, .completed)
+            switch invalidation {
+            case 0: sleeping = true
+            case 1: generation += 1 // Сон и пробуждение до ответа сервиса.
+            default: session.notificationsEnabled = false
+            }
+            pending?(nil)
+            let accepted = await task.value
+            XCTAssertEqual(accepted, [ios])
+            XCTAssertEqual(requests, 1)
+            var monitor = Monitor()
+            let sample = Snapshot(devices: ids.map {
+                Device(id: $0, name: "Test iPhone", os: "iOS", window: .absent)
+            }, issues: [])
+            _ = monitor.update(sample, awakeSeconds: 0, resumed: false)
+            _ = monitor.update(sample, awakeSeconds: 300, resumed: false)
+            monitor.acknowledgeDelivery(accepted)
+            XCTAssertEqual(monitor.update(sample, awakeSeconds: 315, resumed: false), [other])
+        }
+    }
+
+    @MainActor
+    func testManualAuthorizationRecoveryClearsOnlyNotificationRequestError() async {
+        for unrelated in [Optional<String>.none, "login.error", "actions.error.command"] {
+            var authorization = NotificationAuthorization.denied
+            let alerts = Alerts(client: NotificationClient(
+                authorization: { $0(authorization) },
+                requestAuthorization: { $0(TestError.unavailable) },
+                add: { _, completion in completion(nil) }
+            ))
+            let app = AppDelegate(alerts: alerts)
+            do { try await alerts.requestAuthorization() }
+            catch { app.notificationRequestError = L("notifications.requestError") }
+            app.settingsError = unrelated
+            await app.refreshPreferences()
+            XCTAssertNotNil(app.notificationRequestError)
+            authorization = .authorized
+            await app.refreshPreferences()
+            XCTAssertNil(app.notificationRequestError)
+            XCTAssertEqual(app.settingsError, unrelated)
+            await app.refreshPreferences()
+            XCTAssertNil(app.notificationRequestError)
+            XCTAssertEqual(app.settingsError, unrelated)
+        }
+    }
+
+    @MainActor
     func testFailedDeliveryIsRetriedWithoutRepeatingSuccessfulDevice() async {
         let alerts = Alerts(client: client(firstDeliveryFails: true))
         var monitor = Monitor()

@@ -263,6 +263,21 @@ final class DevicesTests: XCTestCase {
         ] {
             XCTAssertEqual(Devices.classify(processes: rows, windows: [window]).devices.first?.window, .unknown)
         }
+        let collision = Devices.classify(
+            processes: [root(name: "Settings"), child(), frontend()],
+            windows: [WindowInfoRow(ownerPID: 301, layer: 0, title: "Settings")]
+        )
+        XCTAssertEqual(collision.devices.first?.window, .unknown)
+        var monitor = Monitor()
+        let headless = Devices.classify(processes: [root(name: "Settings"), child()], windows: [])
+        let id = DeviceID(udid: first, pid: 101, startedMicros: 1_000)
+        XCTAssertEqual(monitor.update(headless, awakeSeconds: 0, resumed: false), [])
+        XCTAssertEqual(monitor.update(headless, awakeSeconds: 300, resumed: false), [id])
+        monitor.acknowledgeDelivery([id])
+        XCTAssertEqual(monitor.update(collision, awakeSeconds: 315, resumed: false), [])
+        XCTAssertEqual(monitor.update(headless, awakeSeconds: 330, resumed: false), [])
+        XCTAssertEqual(monitor.update(headless, awakeSeconds: 630, resumed: false), [])
+
         let helper = ProcessInfoRow(
             uid: getuid(), pid: 301, parentPID: 1, startedMicros: 3_000, name: "Simulator",
             executable: "/Applications/TestSDK.app/Contents/XPCServices/Simulator"
