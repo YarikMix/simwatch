@@ -8,6 +8,8 @@ public struct Monitor: Sendable {
 
     public init() {}
 
+    public mutating func acknowledgeDelivery(_ ids: [DeviceID]) {}
+
     public mutating func update(_ sample: Snapshot, awakeSeconds: Double, resumed: Bool) -> [DeviceID] {
         let observed = Set(sample.devices.lazy.map(\.id))
         for (id, episode) in episodes {

@@ -17,7 +17,9 @@ final class MonitorTests: XCTestCase {
     func testEpisode() {
         var monitor = Monitor()
         func alerts(at time: Double, window: WindowState = .absent) -> [DeviceID] {
-            monitor.update(sample([device(ios, window)]), awakeSeconds: time, resumed: false)
+            let ids = monitor.update(sample([device(ios, window)]), awakeSeconds: time, resumed: false)
+            monitor.acknowledgeDelivery(ids)
+            return ids
         }
         XCTAssertEqual(alerts(at: 0), [])
         XCTAssertEqual(alerts(at: 299), [])
@@ -39,6 +41,7 @@ final class MonitorTests: XCTestCase {
         XCTAssertEqual(monitor.update(absent, awakeSeconds: 600, resumed: false), [])
         XCTAssertEqual(monitor.update(absent, awakeSeconds: 899, resumed: false), [])
         XCTAssertEqual(monitor.update(absent, awakeSeconds: 900, resumed: false), [ios])
+        monitor.acknowledgeDelivery([ios])
         XCTAssertEqual(monitor.update(absent, awakeSeconds: 1_000, resumed: true), [])
         XCTAssertEqual(monitor.update(sample([device(ios, .unknown)]), awakeSeconds: 1_015, resumed: false), [])
         XCTAssertEqual(monitor.update(absent, awakeSeconds: 1_030, resumed: false), [])
@@ -51,6 +54,7 @@ final class MonitorTests: XCTestCase {
         let both = sample([device(ios), device(other)])
         XCTAssertEqual(monitor.update(both, awakeSeconds: 150, resumed: false), [])
         XCTAssertEqual(monitor.update(both, awakeSeconds: 300, resumed: false), [ios])
+        monitor.acknowledgeDelivery([ios])
         XCTAssertEqual(monitor.update(both, awakeSeconds: 449, resumed: false), [])
         XCTAssertEqual(monitor.update(both, awakeSeconds: 450, resumed: false), [other])
     }
@@ -61,6 +65,7 @@ final class MonitorTests: XCTestCase {
         XCTAssertEqual(monitor.update(sample([device(ios)]), awakeSeconds: 0, resumed: false), [])
         XCTAssertEqual(monitor.update(both, awakeSeconds: 150, resumed: false), [])
         XCTAssertEqual(monitor.update(both, awakeSeconds: 300, resumed: false), [ios])
+        monitor.acknowledgeDelivery([ios])
         XCTAssertEqual(monitor.update(sample([], issues: ["Observation unavailable"]), awakeSeconds: 400, resumed: false), [])
         XCTAssertEqual(monitor.update(both, awakeSeconds: 450, resumed: false), [])
         XCTAssertEqual(monitor.update(both, awakeSeconds: 749, resumed: false), [])
@@ -72,6 +77,7 @@ final class MonitorTests: XCTestCase {
         let known = sample([device(ios)], issues: ["Another device could not be identified"])
         XCTAssertEqual(monitor.update(known, awakeSeconds: 0, resumed: false), [])
         XCTAssertEqual(monitor.update(known, awakeSeconds: 300, resumed: false), [ios])
+        monitor.acknowledgeDelivery([ios])
         XCTAssertEqual(monitor.update(known, awakeSeconds: 600, resumed: false), [])
     }
 
@@ -80,6 +86,7 @@ final class MonitorTests: XCTestCase {
         let absent = sample([device(ios)])
         XCTAssertEqual(monitor.update(absent, awakeSeconds: 0, resumed: false), [])
         XCTAssertEqual(monitor.update(absent, awakeSeconds: 300, resumed: false), [ios])
+        monitor.acknowledgeDelivery([ios])
         XCTAssertEqual(monitor.update(sample([]), awakeSeconds: 315, resumed: false), [])
         XCTAssertEqual(monitor.update(absent, awakeSeconds: 330, resumed: false), [])
         XCTAssertEqual(monitor.update(absent, awakeSeconds: 629, resumed: false), [])
@@ -94,10 +101,80 @@ final class MonitorTests: XCTestCase {
             var monitor = Monitor()
             XCTAssertEqual(monitor.update(sample([device(ios)]), awakeSeconds: 0, resumed: false), [])
             XCTAssertEqual(monitor.update(sample([device(ios)]), awakeSeconds: 300, resumed: false), [ios])
+            monitor.acknowledgeDelivery([ios])
             let restarted = sample([device(replacement)])
             XCTAssertEqual(monitor.update(restarted, awakeSeconds: 315, resumed: false), [])
             XCTAssertEqual(monitor.update(restarted, awakeSeconds: 614, resumed: false), [])
             XCTAssertEqual(monitor.update(restarted, awakeSeconds: 615, resumed: false), [replacement])
+        }
+    }
+
+    func testEnableAfterThresholdDoesNotLoseReminder() {
+        var monitor = Monitor()
+        var session = MenuSession(notificationsEnabled: false)
+        session.authorization = .authorized
+        let absent = sample([device(ios)])
+        XCTAssertEqual(monitor.update(absent, awakeSeconds: 0, resumed: false), [])
+        let disabled = monitor.update(absent, awakeSeconds: 300, resumed: false)
+        XCTAssertEqual(disabled, [ios])
+        if session.canNotify { monitor.acknowledgeDelivery(disabled) }
+        XCTAssertEqual(monitor.update(absent, awakeSeconds: 315, resumed: false), [ios])
+        session.notificationsEnabled = true
+        let enabled = monitor.update(absent, awakeSeconds: 330, resumed: false)
+        XCTAssertEqual(enabled, [ios])
+        if session.canNotify { monitor.acknowledgeDelivery(enabled) }
+        XCTAssertEqual(monitor.update(absent, awakeSeconds: 345, resumed: false), [])
+    }
+
+    func testDeniedPermissionDoesNotConsumeDueReminder() {
+        var monitor = Monitor()
+        var session = MenuSession(notificationsEnabled: true)
+        session.authorization = .denied
+        let absent = sample([device(ios)])
+        XCTAssertEqual(monitor.update(absent, awakeSeconds: 0, resumed: false), [])
+        let denied = monitor.update(absent, awakeSeconds: 300, resumed: false)
+        XCTAssertEqual(denied, [ios])
+        if session.canNotify { monitor.acknowledgeDelivery(denied) }
+        session.authorization = .authorized
+        let allowed = monitor.update(absent, awakeSeconds: 315, resumed: false)
+        XCTAssertEqual(allowed, [ios])
+        if session.canNotify { monitor.acknowledgeDelivery(allowed) }
+        XCTAssertEqual(monitor.update(absent, awakeSeconds: 330, resumed: false), [])
+    }
+
+    func testFailedDeliveryRetriesIndependentlyOfSuccessfulDevice() {
+        var monitor = Monitor()
+        let both = sample([device(ios), device(other)])
+        XCTAssertEqual(monitor.update(both, awakeSeconds: 0, resumed: false), [])
+        XCTAssertEqual(monitor.update(both, awakeSeconds: 300, resumed: false), [ios, other])
+        monitor.acknowledgeDelivery([other])
+        XCTAssertEqual(monitor.update(both, awakeSeconds: 315, resumed: false), [ios])
+        monitor.acknowledgeDelivery([ios])
+        XCTAssertEqual(monitor.update(both, awakeSeconds: 330, resumed: false), [])
+        XCTAssertEqual(monitor.update(sample([device(ios, .unknown), device(other)]), awakeSeconds: 345, resumed: false), [])
+        XCTAssertEqual(monitor.update(both, awakeSeconds: 660, resumed: true), [])
+    }
+
+    func testUndeliveredDueReminderResetsAcrossObservationGaps() {
+        let absent = sample([device(ios)])
+        for (gap, resumed) in [
+            (sample([device(ios, .unknown)]), false),
+            (absent, true),
+            (sample([], issues: ["observation.processListUnavailable"]), false),
+            (sample([device(ios, .present)]), false)
+        ] {
+            var monitor = Monitor()
+            XCTAssertEqual(monitor.update(absent, awakeSeconds: 0, resumed: false), [])
+            XCTAssertEqual(monitor.update(absent, awakeSeconds: 300, resumed: false), [ios])
+            XCTAssertEqual(monitor.update(gap, awakeSeconds: 315, resumed: resumed), [])
+            XCTAssertEqual(monitor.update(absent, awakeSeconds: 330, resumed: false), [])
+            XCTAssertEqual(monitor.update(absent, awakeSeconds: 614, resumed: false), [])
+            if resumed {
+                XCTAssertEqual(monitor.update(absent, awakeSeconds: 615, resumed: false), [ios])
+            } else {
+                XCTAssertEqual(monitor.update(absent, awakeSeconds: 629, resumed: false), [])
+                XCTAssertEqual(monitor.update(absent, awakeSeconds: 630, resumed: false), [ios])
+            }
         }
     }
 

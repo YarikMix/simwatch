@@ -13,6 +13,7 @@ jobs:
         with:
           persist-credentials: false
       - run: swift test --filter MenuStateTests
+      - run: swift test --filter MonitorTests
       - run: swift test
   package:
     if: github.event_name == 'push'
@@ -50,7 +51,7 @@ jobs:
           ditto -x -k dist/SimWatch-macOS-arm64.zip "$RUNNER_TEMP/zip-check"
           test -x "$RUNNER_TEMP/zip-check/SimWatch.app/Contents/MacOS/SimWatch"
           codesign --verify --deep --strict "$RUNNER_TEMP/zip-check/SimWatch.app"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: SimWatch-macOS-arm64-${{ github.sha }}
           path: dist/SimWatch-macOS-arm64.zip
