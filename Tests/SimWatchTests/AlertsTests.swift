@@ -112,9 +112,9 @@ final class AlertsTests: XCTestCase {
     @MainActor
     func testManualAuthorizationRecoveryClearsOnlyNotificationRequestError() async {
         for unrelated in [Optional<String>.none, "login.error", "actions.error.command"] {
-            var authorization = NotificationAuthorization.denied
+            let permission = TestPermission()
             let alerts = Alerts(client: NotificationClient(
-                authorization: { $0(authorization) },
+                authorization: { $0(permission.authorization) },
                 requestAuthorization: { $0(TestError.unavailable) },
                 add: { _, completion in completion(nil) }
             ))
@@ -123,7 +123,7 @@ final class AlertsTests: XCTestCase {
             app.settingsError = unrelated
             await app.requestNotificationAuthorization()
             XCTAssertNotNil(app.notificationRequestError)
-            authorization = .authorized
+            permission.authorization = .authorized
             await app.refreshPreferences()
             XCTAssertNil(app.notificationRequestError)
             XCTAssertEqual(app.settingsError, unrelated)
@@ -154,6 +154,11 @@ final class AlertsTests: XCTestCase {
         monitor.acknowledgeDelivery(second)
         XCTAssertEqual(monitor.update(sample, awakeSeconds: 330, resumed: false), [])
     }
+}
+
+@MainActor
+private final class TestPermission {
+    var authorization = NotificationAuthorization.denied
 }
 
 private enum TestError: Error {
