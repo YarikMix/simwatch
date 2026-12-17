@@ -1,0 +1,12 @@
+name: Core tests
+on:
+  push:
+    branches: [feat/menu-monitor]
+permissions:
+  contents: read
+jobs:
+  monitor:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test --filter MonitorTests
